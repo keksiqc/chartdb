@@ -1,3 +1,4 @@
+import type { DBCustomType } from './domain';
 import type { Area } from './domain/area';
 import type { DBDependency } from './domain/db-dependency';
 import type { DBField } from './domain/db-field';
@@ -5,6 +6,7 @@ import type { DBIndex } from './domain/db-index';
 import type { DBRelationship } from './domain/db-relationship';
 import type { DBTable } from './domain/db-table';
 import type { Diagram } from './domain/diagram';
+import type { Note } from './domain/note';
 import { generateId as defaultGenerateId } from './utils';
 
 const generateIdsMapFromTable = (
@@ -46,6 +48,14 @@ const generateIdsMapFromDiagram = (
 
     diagram.areas?.forEach((area) => {
         idsMap.set(area.id, generateId());
+    });
+
+    diagram.notes?.forEach((note) => {
+        idsMap.set(note.id, generateId());
+    });
+
+    diagram.customTypes?.forEach((customType) => {
+        idsMap.set(customType.id, generateId());
     });
 
     return idsMap;
@@ -124,7 +134,7 @@ export const cloneDiagram = (
     } = {
         generateId: defaultGenerateId,
     }
-): Diagram => {
+): { diagram: Diagram; idsMap: Map<string, string> } => {
     const { generateId } = options;
     const diagramId = generateId();
 
@@ -213,14 +223,54 @@ export const cloneDiagram = (
             })
             .filter((area): area is Area => area !== null) ?? [];
 
+    const notes: Note[] =
+        diagram.notes
+            ?.map((note) => {
+                const id = getNewId(note.id);
+                if (!id) {
+                    return null;
+                }
+
+                return {
+                    ...note,
+                    id,
+                } satisfies Note;
+            })
+            .filter((note): note is Note => note !== null) ?? [];
+
+    const customTypes: DBCustomType[] =
+        diagram.customTypes
+            ?.map((customType) => {
+                const id = getNewId(customType.id);
+                if (!id) {
+                    return null;
+                }
+                return {
+                    ...customType,
+                    id,
+                } satisfies DBCustomType;
+            })
+            .filter(
+                (customType): customType is DBCustomType => customType !== null
+            ) ?? [];
+
     return {
-        ...diagram,
-        id: diagramId,
-        dependencies,
-        relationships,
-        tables,
-        areas,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        diagram: {
+            ...diagram,
+            id: diagramId,
+            dependencies,
+            relationships,
+            tables,
+            areas,
+            notes,
+            customTypes,
+            createdAt: diagram.createdAt
+                ? new Date(diagram.createdAt)
+                : new Date(),
+            updatedAt: diagram.updatedAt
+                ? new Date(diagram.updatedAt)
+                : new Date(),
+        },
+        idsMap,
     };
 };

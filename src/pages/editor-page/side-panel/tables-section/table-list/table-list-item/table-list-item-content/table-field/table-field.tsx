@@ -1,12 +1,8 @@
-import React, { useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { GripVertical, KeyRound } from 'lucide-react';
 import { Input } from '@/components/input/input';
-import type { DBField } from '@/lib/domain/db-field';
-import { useChartDB } from '@/hooks/use-chartdb';
-import {
-    dataTypeDataToDataType,
-    sortedDataTypeMap,
-} from '@/lib/data/data-types/data-types';
+import { generateDBFieldSuffix, type DBField } from '@/lib/domain/db-field';
+import { useUpdateTableField } from '@/hooks/use-update-table-field';
 import {
     Tooltip,
     TooltipContent,
@@ -16,115 +12,114 @@ import { useTranslation } from 'react-i18next';
 import { TableFieldToggle } from './table-field-toggle';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type {
-    SelectBoxOption,
-    SelectBoxProps,
-} from '@/components/select-box/select-box';
 import { SelectBox } from '@/components/select-box/select-box';
 import { TableFieldPopover } from './table-field-modal/table-field-modal';
+import type { DatabaseType, DBTable } from '@/lib/domain';
+import { requiresNotNull } from '@/lib/data/data-types/data-types';
 
 export interface TableFieldProps {
+    table: DBTable;
     field: DBField;
     updateField: (attrs: Partial<DBField>) => void;
     removeField: () => void;
+    databaseType: DatabaseType;
+    readonly?: boolean;
 }
 
 export const TableField: React.FC<TableFieldProps> = ({
+    table,
     field,
     updateField,
     removeField,
+    databaseType,
+    readonly = false,
 }) => {
-    const { databaseType } = useChartDB();
     const { t } = useTranslation();
 
     const { attributes, listeners, setNodeRef, transform, transition } =
         useSortable({ id: field.id });
 
-    const dataFieldOptions: SelectBoxOption[] = sortedDataTypeMap[
-        databaseType
-    ].map((type) => ({
-        label: type.name,
-        value: type.id,
-        regex: type.hasCharMaxLength ? `^${type.name}\\(\\d+\\)$` : undefined,
-        extractRegex: type.hasCharMaxLength ? /\((\d+)\)/ : undefined,
-    }));
-
-    const onChangeDataType = useCallback<
-        NonNullable<SelectBoxProps['onChange']>
-    >(
-        (value, regexMatches) => {
-            const dataType = sortedDataTypeMap[databaseType].find(
-                (v) => v.id === value
-            ) ?? {
-                id: value as string,
-                name: value as string,
-            };
-
-            let characterMaximumLength: string | undefined = undefined;
-
-            if (regexMatches?.length && dataType?.hasCharMaxLength) {
-                characterMaximumLength = regexMatches[1];
-            } else if (
-                field.characterMaximumLength &&
-                dataType?.hasCharMaxLength
-            ) {
-                characterMaximumLength = field.characterMaximumLength;
-            }
-
-            updateField({
-                characterMaximumLength,
-                type: dataTypeDataToDataType(
-                    dataType ?? {
-                        id: value as string,
-                        name: value as string,
-                    }
-                ),
-            });
-        },
-        [updateField, databaseType, field.characterMaximumLength]
-    );
+    const {
+        dataFieldOptions,
+        handleDataTypeChange,
+        handlePrimaryKeyToggle,
+        handleNullableToggle,
+        handleNameChange,
+        generateFieldSuffix,
+        fieldName,
+        nullable,
+        primaryKey,
+    } = useUpdateTableField(table, field, updateField);
 
     const style = {
         transform: CSS.Translate.toString(transform),
         transition,
     };
 
+    const typeRequiresNotNull = requiresNotNull(field.type.name);
+
+    const [popoverOpen, setPopoverOpen] = useState(false);
+    const handleCommentIndicatorClick = useCallback(() => {
+        setPopoverOpen(true);
+    }, []);
+
     return (
         <div
-            className="flex flex-1 touch-none flex-row justify-between p-1"
+            className="flex flex-1 touch-none flex-row justify-between gap-2 p-1"
             ref={setNodeRef}
             style={style}
             {...attributes}
         >
-            <div className="flex w-8/12 items-center justify-start gap-1 overflow-hidden">
-                <div
-                    className="flex w-4 shrink-0 cursor-move items-center justify-center"
-                    {...listeners}
-                >
-                    <GripVertical className="size-3.5  text-muted-foreground" />
-                </div>
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <span className="w-5/12">
+            <div className="flex flex-1 items-center justify-start gap-1 overflow-hidden">
+                {!readonly ? (
+                    <div
+                        className="flex w-4 shrink-0 cursor-move items-center justify-center"
+                        {...listeners}
+                    >
+                        <GripVertical className="size-3.5  text-muted-foreground" />
+                    </div>
+                ) : null}
+                <span className="relative min-w-0 flex-1">
+                    <Tooltip>
+                        <TooltipTrigger asChild>
                             <Input
                                 className="h-8 w-full !truncate focus-visible:ring-0"
                                 type="text"
                                 placeholder={t(
                                     'side_panel.tables_section.table.field_name'
                                 )}
-                                value={field.name}
+                                value={fieldName}
                                 onChange={(e) =>
-                                    updateField({
-                                        name: e.target.value,
-                                    })
+                                    handleNameChange(e.target.value)
                                 }
+                                readOnly={readonly}
                             />
-                        </span>
-                    </TooltipTrigger>
-                    <TooltipContent>{field.name}</TooltipContent>
-                </Tooltip>
+                        </TooltipTrigger>
+                        <TooltipContent>{field.name}</TooltipContent>
+                    </Tooltip>
+                    {field.comments ? (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <div
+                                    className="absolute right-0 top-0 h-full w-[10px] cursor-pointer"
+                                    onClick={handleCommentIndicatorClick}
+                                >
+                                    <div className="pointer-events-none absolute right-0 top-0 size-0 border-l-[10px] border-t-[10px] border-l-transparent border-t-pink-500" />
+                                </div>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                                <div>
+                                    <div className="font-normal text-white/70 dark:text-black/70">
+                                        Comment:
+                                    </div>
+                                    <div>{field.comments}</div>
+                                </div>
+                            </TooltipContent>
+                        </Tooltip>
+                    ) : null}
+                </span>
                 <Tooltip>
-                    <TooltipTrigger className="flex h-8 !w-5/12" asChild>
+                    <TooltipTrigger className="flex h-8 min-w-0 flex-1" asChild>
                         <span>
                             <SelectBox
                                 className="flex h-8 min-h-8 w-full"
@@ -134,30 +129,17 @@ export const TableField: React.FC<TableFieldProps> = ({
                                     'side_panel.tables_section.table.field_type'
                                 )}
                                 value={field.type.id}
-                                valueSuffix={
-                                    field.characterMaximumLength
-                                        ? `(${field.characterMaximumLength})`
-                                        : ''
+                                valueSuffix={generateDBFieldSuffix(field, {
+                                    databaseType,
+                                })}
+                                optionSuffix={(option) =>
+                                    generateFieldSuffix(option.value)
                                 }
-                                optionSuffix={(option) => {
-                                    const type = sortedDataTypeMap[
-                                        databaseType
-                                    ].find((v) => v.id === option.value);
-
-                                    if (!type) {
-                                        return '';
-                                    }
-
-                                    if (type.hasCharMaxLength) {
-                                        return `(${!field.characterMaximumLength ? 'n' : field.characterMaximumLength})`;
-                                    }
-
-                                    return '';
-                                }}
-                                onChange={onChangeDataType}
+                                onChange={handleDataTypeChange}
                                 emptyPlaceholder={t(
                                     'side_panel.tables_section.table.no_types_found'
                                 )}
+                                readonly={readonly}
                             />
                         </span>
                     </TooltipTrigger>
@@ -169,37 +151,30 @@ export const TableField: React.FC<TableFieldProps> = ({
                     </TooltipContent>
                 </Tooltip>
             </div>
-            <div className="flex w-4/12 justify-end gap-1 overflow-hidden">
+            <div className="flex shrink-0 items-center justify-end gap-1">
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <span>
                             <TableFieldToggle
-                                pressed={field.nullable}
-                                onPressedChange={(value) =>
-                                    updateField({
-                                        nullable: value,
-                                    })
-                                }
+                                pressed={nullable}
+                                onPressedChange={handleNullableToggle}
+                                disabled={readonly || typeRequiresNotNull}
                             >
                                 N
                             </TableFieldToggle>
                         </span>
                     </TooltipTrigger>
                     <TooltipContent>
-                        {t('side_panel.tables_section.table.nullable')}
+                        {nullable ? 'Null' : 'Not Null'}
                     </TooltipContent>
                 </Tooltip>
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <span>
                             <TableFieldToggle
-                                pressed={field.primaryKey}
-                                onPressedChange={(value) =>
-                                    updateField({
-                                        unique: value,
-                                        primaryKey: value,
-                                    })
-                                }
+                                pressed={primaryKey}
+                                onPressedChange={handlePrimaryKeyToggle}
+                                disabled={readonly}
                             >
                                 <KeyRound className="h-3.5" />
                             </TableFieldToggle>
@@ -211,8 +186,12 @@ export const TableField: React.FC<TableFieldProps> = ({
                 </Tooltip>
                 <TableFieldPopover
                     field={field}
+                    table={table}
                     updateField={updateField}
                     removeField={removeField}
+                    databaseType={databaseType}
+                    open={popoverOpen}
+                    onOpenChange={setPopoverOpen}
                 />
             </div>
         </div>
